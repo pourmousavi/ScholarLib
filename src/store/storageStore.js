@@ -121,11 +121,9 @@ export const useStorageStore = create((set, get) => ({
         // Box: use /users/me
         const res = await adapter.axiosInstance.get('/users/me')
         set({ userEmail: res.data.login || res.data.email || null })
-      } else if (adapter?._apiCall) {
-        // Dropbox: use /users/get_current_account
-        const account = await adapter._apiCall('/users/get_current_account', null)
-        set({ userEmail: account.email || null })
       }
+      // Dropbox: email is intentionally not fetched — it is not a unique account id.
+      // If an id is ever needed, use account_id from /users/get_current_account.
     } catch (e) {
       console.warn('Failed to fetch user email:', e)
     }
