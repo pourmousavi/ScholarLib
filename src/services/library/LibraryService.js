@@ -150,29 +150,32 @@ export const LibraryService = {
 
     // Optimistic concurrency check — only enforced when the library
     // object carries a schema_revision (i.e. the full library loaded via
-    // loadLibrary). Ad-hoc objects constructed by components skip both the
-    // read and the check to avoid extra round-trips and race conditions.
-    if (hasRevision) {
-      let current
-      try {
-        current = await adapter.readJSON(LIBRARY_PATH)
-      } catch (e) {
-        if (e.code !== 'STORAGE_NOT_FOUND') throw e
-        current = null
-      }
-      if (current) {
-        const onDisk = current.schema_revision ?? 0
+    // loadLibrary). Ad-hoc objects constructed by components skip the
+    // check, but we still read the on-disk revision so we don't reset
+    // the counter to 1 and trip a phantom conflict on the next save.
+    let diskRevision = null
+    let current
+    try {
+      current = await adapter.readJSON(LIBRARY_PATH)
+    } catch (e) {
+      if (e.code !== 'STORAGE_NOT_FOUND') throw e
+      current = null
+    }
+    if (current) {
+      diskRevision = current.schema_revision ?? 0
+      if (hasRevision) {
         const expected = expectedRevision ?? library.schema_revision ?? 0
-        if (onDisk !== expected) {
+        if (diskRevision !== expected) {
           throw new LibraryConflictError(
-            `Library was modified by another session (disk: ${onDisk}, expected: ${expected})`,
+            `Library was modified by another session (disk: ${diskRevision}, expected: ${expected})`,
             { onDisk: current, local: library }
           )
         }
       }
     }
 
-    library.schema_revision = (library.schema_revision ?? 0) + 1
+    const baseRevision = library.schema_revision ?? diskRevision ?? 0
+    library.schema_revision = baseRevision + 1
     library.last_modified = new Date().toISOString()
     library.last_modified_by = modifiedBy || library.last_modified_by || 'local'
     await adapter.writeJSON(LIBRARY_PATH, library)

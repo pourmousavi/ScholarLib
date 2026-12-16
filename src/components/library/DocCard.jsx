@@ -218,6 +218,10 @@ const DocCard = memo(function DocCard({ doc, selectionMode = false, isSelected: 
       showToast({ message: 'Attach a file first to enable AI indexing', type: 'error' })
       return
     }
+    if (path.endsWith('/') || !path.split('/').pop()) {
+      showToast({ message: 'Document file path is incomplete — use Replace PDF to re-attach the file', type: 'error' })
+      return
+    }
 
     setIsReindexing(true)
     const docName = doc.metadata?.title || doc.filename || 'document'
@@ -310,25 +314,20 @@ const DocCard = memo(function DocCard({ doc, selectionMode = false, isSelected: 
     const filename = sanitized ? sanitized + '.pdf' : file.name
 
     try {
-      const state = useLibraryStore.getState()
-      const library = {
-        version: '1.1',
-        folders: state.folders,
-        documents: { ...state.documents },
-        tag_registry: state.tagRegistry,
-        collection_registry: state.collectionRegistry,
-        smart_collections: state.smartCollections
-      }
+      const library = useLibraryStore.getState().getLibrarySnapshot()
       const result = await LibraryService.attachPdf(adapter, library, doc.id, file, filename)
       updateDocument(doc.id, {
         box_path: result.box_path,
         box_file_id: result.box_file_id,
         filename: result.filename
       })
+      useLibraryStore.getState().setSchemaRevision(library.schema_revision)
       showToast({ message: 'PDF attached successfully', type: 'success' })
     } catch (error) {
       console.error('Failed to attach PDF:', error)
-      showToast({ message: 'Failed to attach PDF', type: 'error' })
+      if (!useLibraryStore.getState().handleSaveError(error)) {
+        showToast({ message: 'Failed to attach PDF', type: 'error' })
+      }
     }
   }
 
@@ -366,15 +365,7 @@ const DocCard = memo(function DocCard({ doc, selectionMode = false, isSelected: 
 
     try {
       // Upload replacement PDF first (so failure doesn't destroy existing data)
-      const state = useLibraryStore.getState()
-      const library = {
-        version: '1.1',
-        folders: state.folders,
-        documents: { ...state.documents },
-        tag_registry: state.tagRegistry,
-        collection_registry: state.collectionRegistry,
-        smart_collections: state.smartCollections
-      }
+      const library = useLibraryStore.getState().getLibrarySnapshot()
       const result = await LibraryService.replacePdf(adapter, library, doc.id, file, filename)
 
       // Upload succeeded — now safe to clear annotations and index
@@ -391,10 +382,13 @@ const DocCard = memo(function DocCard({ doc, selectionMode = false, isSelected: 
         filename: result.filename,
         index_status: result.index_status
       })
+      useLibraryStore.getState().setSchemaRevision(library.schema_revision)
       showToast({ message: 'PDF replaced successfully', type: 'success' })
     } catch (error) {
       console.error('Failed to replace PDF:', error)
-      showToast({ message: 'Failed to replace PDF', type: 'error' })
+      if (!useLibraryStore.getState().handleSaveError(error)) {
+        showToast({ message: 'Failed to replace PDF', type: 'error' })
+      }
     }
   }
 

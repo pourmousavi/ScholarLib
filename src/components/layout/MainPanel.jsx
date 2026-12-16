@@ -83,25 +83,20 @@ export default function MainPanel({ isMobile = false }) {
     const filename = sanitized ? sanitized + '.pdf' : file.name
 
     try {
-      const state = useLibraryStore.getState()
-      const library = {
-        version: '1.1',
-        folders: state.folders,
-        documents: { ...state.documents },
-        tag_registry: state.tagRegistry,
-        collection_registry: state.collectionRegistry,
-        smart_collections: state.smartCollections
-      }
+      const library = useLibraryStore.getState().getLibrarySnapshot()
       const result = await LibraryService.attachPdf(adapter, library, selectedDocId, file, filename)
       updateDocument(selectedDocId, {
         box_path: result.box_path,
         box_file_id: result.box_file_id,
         filename: result.filename
       })
+      useLibraryStore.getState().setSchemaRevision(library.schema_revision)
       showToast({ message: 'PDF attached successfully', type: 'success' })
     } catch (error) {
       console.error('Failed to attach PDF:', error)
-      showToast({ message: 'Failed to attach PDF', type: 'error' })
+      if (!useLibraryStore.getState().handleSaveError(error)) {
+        showToast({ message: 'Failed to attach PDF', type: 'error' })
+      }
     }
   }, [selectedDoc, selectedDocId, adapter, updateDocument, showToast])
 
@@ -119,17 +114,10 @@ export default function MainPanel({ isMobile = false }) {
         showToast({ message: 'Could not enrich metadata — DOI not found in CrossRef', type: 'warning' })
         return
       }
-      const state = useLibraryStore.getState()
-      const library = {
-        version: '1.1',
-        folders: state.folders,
-        documents: { ...state.documents },
-        tag_registry: state.tagRegistry,
-        collection_registry: state.collectionRegistry,
-        smart_collections: state.smartCollections
-      }
+      const library = useLibraryStore.getState().getLibrarySnapshot()
       await LibraryService.updateDocumentMetadata(adapter, library, selectedDocId, enrichedFields)
       updateDocument(selectedDocId, { metadata: { ...selectedDoc.metadata, ...enrichedFields } })
+      useLibraryStore.getState().setSchemaRevision(library.schema_revision)
       showToast({ message: 'Metadata enriched from CrossRef', type: 'success' })
     } catch (error) {
       console.error('Enrichment failed:', error)
@@ -200,6 +188,10 @@ export default function MainPanel({ isMobile = false }) {
             return
           }
           setPdfError('Document has no file path')
+          return
+        }
+        if (path.endsWith('/') || !path.split('/').pop()) {
+          setPdfError('Document file path is incomplete — use Replace PDF to re-attach the file')
           return
         }
 
